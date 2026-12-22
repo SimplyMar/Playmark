@@ -34,7 +34,7 @@ type Game = {
 type Status = {
   active: Game | null;
   discord: boolean;
-  ready: boolean;
+  session_file: string;
   running: Game[];
   automatic: boolean;
   start: number;
@@ -44,7 +44,7 @@ type Status = {
 const initial: Status = {
   active: null,
   discord: false,
-  ready: false,
+  session_file: "",
   running: [],
   automatic: true,
   start: 0,
@@ -153,8 +153,11 @@ function App() {
     [net, network] = useState("");
   const [allowArtwork, setArtwork] = useState(artworkEnabled);
   const [allowSteam, setSteam] = useState(steamSearchEnabled);
-  const [config, setConfig] = useState(""),
-    [auto, automatic] = useState(true),
+  const [sessionInfo, setSessionInfo] = useState<{
+    id: string;
+    name: string | null;
+  } | null>(null);
+  const [auto, automatic] = useState(true),
     [count, total] = useState(0),
     [updating, update] = useState(false);
   const [revision, refresh] = useState(0),
@@ -181,8 +184,8 @@ function App() {
       );
   useEffect(() => {
     poll();
-    invoke<[string, number]>("settings")
-      .then(([, n]) => total(n))
+    invoke<number>("settings")
+      .then(total)
       .catch((e) => toast.error(String(e)));
     const id = setInterval(poll, 1000);
     function keys(e: KeyboardEvent) {
@@ -295,6 +298,26 @@ function App() {
   const game =
     rows.find((g) => same(g, selected)) ??
     (canAdd && same(manual, selected) ? manual : rows[0]);
+  const gameId = game?.id;
+  const gameName = game?.name;
+  useEffect(() => {
+    setSessionInfo(null);
+    if (!gameId || !gameName || loading) return;
+    let live = true;
+    invoke<string | null>("session_name", {
+      game: { id: gameId, name: gameName, steam: "", icon: "", genre: "" },
+    })
+      .then((name) => {
+        if (live) setSessionInfo({ id: gameId, name });
+      })
+      .catch((e) => {
+        if (live) toast.error(String(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [gameId, gameName, loading]);
+  const preview = sessionInfo?.id === gameId ? sessionInfo : null;
   function star(g: Game) {
     const on = fav.some((t) => same(t, g));
     const next = on ? fav.filter((t) => !same(t, g)) : [g, ...fav];
@@ -304,10 +327,9 @@ function App() {
   }
   async function prefs() {
     try {
-      const [id, n] = await invoke<[string, number]>("settings");
+      const n = await invoke<number>("settings");
       setArtwork(artworkEnabled());
       setSteam(steamSearchEnabled());
-      setConfig(id);
       total(n);
       automatic(status.automatic);
       dialog.current?.showModal();
@@ -320,7 +342,7 @@ function App() {
     const reload =
       allowArtwork !== artworkEnabled() || allowSteam !== steamSearchEnabled();
     try {
-      await invoke("configure", { id: config.trim(), automatic: auto });
+      await invoke("configure", { automatic: auto });
       localStorage.setItem("artwork", allowArtwork ? "yes" : "no");
       localStorage.setItem("online", allowSteam ? "yes" : "no");
       setProblem("");
@@ -350,21 +372,17 @@ function App() {
     }
   }
   async function play(g: Game) {
-    if (!status.ready) {
-      prefs();
-      return;
-    }
     working(true);
     try {
       const s = await invoke<Status>("show_game", {
-        game: artworkEnabled() ? g : { ...g, icon: "" },
+        game: g,
       });
       setStatus(s);
       time(Date.now());
       const next = [g, ...recent.filter((t) => !same(g, t))].slice(0, 40);
       history(next);
       save("recent", next);
-      toast.success("Discord accepted the activity for " + g.name);
+      toast.success("Session started for " + g.name);
     } catch (e) {
       toast.error(String(e));
       await poll();
@@ -375,8 +393,9 @@ function App() {
   async function stop() {
     working(true);
     try {
-      await invoke("stop");
-      await poll();
+      setStatus(await invoke<Status>("stop"));
+    } catch (e) {
+      toast.error(String(e));
     } finally {
       working(false);
     }
@@ -547,7 +566,7 @@ function App() {
                           ? "Try a different title."
                           : tab === 1
                             ? "Click the star beside a game to save it here."
-                            : "Games you share through Playmark will appear here."}
+                            : "Games you start sessions for will appear here."}
                     </p>
                     {tab !== 0 && (
                       <Button variant="outline" onClick={() => chooseTab(0)}>
@@ -587,14 +606,16 @@ function App() {
           </div>
         </section>
         <aside>
-          <h2>Discord preview</h2>
+          <h2>Session preview</h2>
           {game && !loading ? (
             <>
               <Art key={"wide" + game.id} game={game} wide />
               <div className="preview">
                 <Art key={game.id} game={game} />
                 <div>
-                  <span>Playing</span>
+                  <span>
+                    {same(game, active) ? "Session running" : "Selected game"}
+                  </span>
                   <strong>{game.name}</strong>
                   <small>
                     <Clock3 size={14} />
@@ -607,20 +628,24 @@ function App() {
               {same(game, active) ? (
                 <Button className="cta" disabled>
                   <Check />
-                  Active on Discord
+                  Session running
                 </Button>
               ) : (
                 <Button
                   className="cta"
-                  disabled={busy || native}
+                  disabled={busy || native || !preview}
                   onClick={() => play(game)}
                 >
                   <Radio />
                   {busy
-                    ? "Connecting…"
+                    ? "Opening…"
                     : active
-                      ? "Switch game on Discord"
-                      : "Show on Discord"}
+                      ? "Switch session"
+                      : preview?.name
+                        ? "Start session"
+                        : preview
+                          ? "Start local timer"
+                          : "Checking title…"}
                 </Button>
               )}
               {native && (
@@ -631,16 +656,21 @@ function App() {
                   </button>
                 </p>
               )}
-              {!native &&
-                (!status.ready ? (
-                  <button className="link" onClick={prefs}>
-                    Set up your Application ID
-                  </button>
-                ) : !status.discord ? (
-                  <p>Open the Discord desktop app to get started.</p>
-                ) : (
-                  <p>The timer starts at zero. This won’t launch the game.</p>
-                ))}
+              {!native && preview && (
+                <p>
+                  {preview.name ? (
+                    <>
+                      Opens <strong className="fileName">{preview.name}</strong>{" "}
+                      as a Playmark companion.{" "}
+                      {status.discord
+                        ? "Check Discord for detection."
+                        : "Discord is closed."}
+                    </>
+                  ) : (
+                    "No matching filename in the bundled catalog. Only a local timer is available."
+                  )}
+                </p>
+              )}
             </>
           ) : (
             <p>
@@ -652,9 +682,9 @@ function App() {
           <div className="session" aria-label="Activity">
             <h2>
               {native
-                ? "Game detected"
+                ? "Game detected on this PC"
                 : active
-                  ? "Manual activity"
+                  ? "Playmark session"
                   : "Current activity"}
             </h2>
             {current ? (
@@ -682,12 +712,18 @@ function App() {
                 )}
               </div>
             ) : (
-              <p>No active game.</p>
+              <p>No session running.</p>
             )}
             {native && (
               <p>
                 Working on a Quest? Check progress in Discord. This timer only
                 measures how long Playmark has seen the game running.
+              </p>
+            )}
+            {active && !status.note && (
+              <p>
+                {status.session_file} is open. Minimize it to keep the session
+                running.
               </p>
             )}
             {status.note && <p>{status.note}</p>}
@@ -717,20 +753,10 @@ function App() {
               <X />
             </Button>
           </div>
-          <label htmlFor="appId">Discord Application ID</label>
-          <input
-            id="appId"
-            autoComplete="off"
-            readOnly={!!active}
-            value={config}
-            onChange={(e) => setConfig(e.target.value)}
-            placeholder="Playmark Application ID"
-            maxLength={20}
-          />
           <p>
-            {active
-              ? "Stop sharing before you change the ID."
-              : "Paste your public Application ID from the Discord Developer Portal. Never enter a token or password."}
+            Playmark opens a separate session window. It doesn’t launch the game
+            or send Rich Presence updates. Discord decides what appears on your
+            profile.
           </p>
           <label className="toggle">
             <input
@@ -740,10 +766,7 @@ function App() {
             />
             Give running games priority
           </label>
-          <p>
-            When Playmark detects a running game, it stops manual sharing and
-            lets Discord handle the activity.
-          </p>
+          <p>End the session window when another game opens.</p>
           <label className="toggle">
             <input
               type="checkbox"
@@ -781,7 +804,7 @@ function App() {
             Your lists stay on this PC. Updating the catalog downloads game data
             from Discord.
           </p>
-          <p>Closing Playmark stops manual sharing and exits the app.</p>
+          <p>Closing Playmark also closes the session window.</p>
           {problem && <p role="alert">{problem}</p>}
           <div className="line">
             <Button

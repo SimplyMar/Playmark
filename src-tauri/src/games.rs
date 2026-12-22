@@ -36,7 +36,76 @@ fn items<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
 fn numeric(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|n| n.is_ascii_digit())
 }
+pub(crate) fn valid_stem(s: &str) -> bool {
+    if s.is_empty()
+        || s.len() > 90
+        || s.trim() != s
+        || !s
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || " -_()'".contains(ch))
+    {
+        return false;
+    }
+    let key = s.to_ascii_lowercase();
+    let device = key
+        .strip_prefix("com")
+        .or_else(|| key.strip_prefix("lpt"))
+        .is_some_and(|n| {
+            matches!(
+                n,
+                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        });
+    !device
+        && !matches!(
+            key.as_str(),
+            "con"
+                | "aux"
+                | "prn"
+                | "nul"
+                | "clock"
+                | "explorer"
+                | "cmd"
+                | "powershell"
+                | "pwsh"
+                | "taskmgr"
+                | "svchost"
+                | "lsass"
+                | "winlogon"
+                | "wininit"
+                | "rundll32"
+                | "msiexec"
+                | "playmark"
+                | "playmark session"
+                | "discord"
+                | "steam"
+        )
+        && !["setup", "update", "install", "patch"]
+            .iter()
+            .any(|word| key.contains(word))
+}
 impl Catalog {
+    pub fn title_file(&self, game: &Game) -> Option<String> {
+        let title = game.name.as_str();
+        if !valid_stem(title) {
+            return None;
+        }
+        for stem in [title.to_owned(), title.replace(' ', "")] {
+            if !valid_stem(&stem) {
+                continue;
+            }
+            let file = format!("{stem}.exe");
+            let key = file.to_lowercase();
+            if let Some(i) = self.identify(&key, 0) {
+                let found = &self.all[i];
+                if found.id == game.id && found.name == title {
+                    return Some(file);
+                }
+            }
+        }
+        None
+    }
+
     pub fn parse(data: &[u8]) -> Result<Self, String> {
         let raw: Vec<Value> =
             serde_json::from_slice(data).map_err(|_| "Could not read this catalog.")?;
@@ -182,7 +251,7 @@ impl Catalog {
     }
     fn identify(&self, file: &str, pid: u32) -> Option<usize> {
         let rules = self.rules.get(file)?;
-        let full = if rules.iter().any(|(r, _)| r.contains('/')) {
+        let full = if pid != 0 && rules.iter().any(|(r, _)| r.contains('/')) {
             process_path(pid)
         } else {
             String::new()
@@ -199,7 +268,7 @@ impl Catalog {
             None
         }
     }
-    pub fn running(&self, detect_games: bool) -> (bool, Vec<Game>) {
+    pub fn running(&self, detect_games: bool, companion_pid: Option<u32>) -> (bool, Vec<Game>) {
         let mut live = Vec::new();
         let mut discord = false;
         // Read executable names locally. Only inspect full paths for ambiguous directory rules.
@@ -225,7 +294,7 @@ impl Catalog {
                 ) {
                     discord = true
                 }
-                if detect_games {
+                if detect_games && companion_pid != Some(e.th32ProcessID) {
                     if let Some(i) = self.identify(&file, e.th32ProcessID) {
                         if seen.insert(i) {
                             live.push(self.all[i].clone())

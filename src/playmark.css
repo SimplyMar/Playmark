@@ -133,8 +133,7 @@ main {
 .bar {
   padding: 26px 28px 0;
 }
-.search,
-#appId {
+.search {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -379,11 +378,10 @@ dialog label {
   font-weight: 600;
   margin: 14px 0 5px;
 }
-#appId {
-  width: 100%;
+.fileName {
+  display: inline;
   color: var(--foreground);
-  background: var(--background);
-  height: 40px;
+  font-size: inherit;
 }
 dialog p {
   margin: 6px 0 12px;

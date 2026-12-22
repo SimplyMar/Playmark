@@ -1,78 +1,49 @@
-# Playmark
+# Playmark for Windows
 
-Pick a game, preview your Discord activity, and share it from Windows. When you open a game Playmark recognizes, it steps aside so Discord can show the game's own activity.
+Choose a title and start a session in a small Windows companion window. Minimize it to keep the timer going or close it to end the session. You no longer need a Discord Application ID.
 
-**[Download for Windows x64](https://github.com/SimplyMar/Playmark/releases/latest)** · [First run](#first-run) · [Discord Quests](#playing-for-a-discord-quest) · [Privacy](docs/PRIVACY.md) · [Build from source](#build-from-source)
+**[Download for Windows x64](https://github.com/SimplyMar/Playmark/releases/latest)** · [First run](#first-run) · [Privacy](docs/PRIVACY.md) · [Build from source](#build-from-source)
 
-![Playmark showing a game preview with online artwork enabled](docs/catalog.png)
-
-Logos and covers load automatically when available. Search stays on your PC unless you turn on Steam search. The catalog still works offline. Closing the window quits Playmark. There's no tray app, startup task, or Playmark account.
+![Playmark showing the session preview for Wuthering Waves](docs/catalog.png)
 
 ## First run
 
-1. Download the **installer** or unzip the **portable** build and run `Playmark.exe`. Both use Microsoft's [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). The builds are unsigned. You can compare the download with `SHA256SUMS.txt` on the release page.
-2. Open the **Discord desktop app** and sign in. Review [Activity Sharing](https://support.discord.com/hc/en-us/articles/7931156448919-Activity-Sharing-on-Discord-FAQ) before you share.
-3. For manual sharing, open the [Discord Developer Portal](https://discord.com/developers/applications), choose **New Application**, and give it a name you're happy for others to see. Copy its **Application ID** from **General Information**.
-4. Click the gear in Playmark, paste the ID into **Discord Application ID**, and click **Save**. One ID works across your catalog. Leave the field alone if you've already set it up.
+1. Quit older copies of Playmark, including any copy in the system tray. Install the Windows x64 build or extract the portable ZIP and open `Playmark.exe`. Both use [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) and .NET Framework 4.8. These builds are unsigned.
+2. Open Discord desktop if you want to check activity. Review [Activity Sharing](https://support.discord.com/hc/en-us/articles/7931156448919-Activity-Sharing-on-Discord-FAQ) to choose who can see it.
+3. Press **Ctrl + K** and search for a title. Pick a result and check **Session preview**. Selecting a game alone doesn't open a session.
+4. Click **Start session**. Keep the companion open or minimized. Check Discord itself for the activity that others may see.
 
-You can browse and detect running games without an ID. Playmark never needs your Discord password, a token, or a client secret.
+## What the controls do
 
-## Share a title
+- **Start session** opens Playmark's own companion under the filename in the preview. Wuthering Waves and Silver Palace are two supported examples. It never launches the actual game.
+- **Start local timer** opens a generic Playmark window for a custom title or a game without a suitable filename. Neither the display name nor Steam search results alone establish a filename match.
+- **Switch session** ends the previous window and starts a fresh timer. **Stop**, **End session**, or closing either window ends the session. Closing the main window also quits Playmark.
+- **Give running games priority** is on by default. If Playmark detects a matching game process, it ends its own companion and pauses manual starts. You can change this in Settings.
+- Click a star to save a title under **Favorites**. **Recent** keeps up to 40 titles on this PC. **Clear history** clears this local list.
 
-Press **Ctrl + K** and try `cod black ops 7`. Pick a result and check the preview on the right. If the catalog misses a title, type its full name and choose **Use “…”** below the results. Press **Esc** to clear the search.
+## What Discord sees
 
-![Local search with artwork turned off](docs/search.png)
+Playmark no longer sends Rich Presence updates. Discord can independently detect running applications. The session clock measures only how long the companion has been open. A filename match, a running timer, or a status on your profile does not prove actual gameplay or Quest progress. To participate in a Quest, follow its requirements in Discord and check progress there. See the [Discord Quests FAQ](https://support.discord.com/hc/en-us/articles/22225719947543-Discord-Quests-FAQ).
 
-- **Show on Discord** starts a manual activity and a fresh timer. It doesn't launch the game.
-- **Switch game on Discord** replaces the previous title and resets the timer.
-- **Stop** clears the manual activity. Minimizing keeps it running. Closing the window clears it and exits.
-- Click a **star** to save a favorite. **Recent** keeps up to 40 shared titles on this PC. **Clear history** removes that local list.
+## Privacy and troubleshooting
 
-Discord controls the final layout. It may use your registered application name as the heading, put the title in the details, or leave out an image.
+**No artwork?** Check your connection and **Load game logos and covers**. Images load from Discord and Steam when available. **Search Steam** is a separate option, off by default. Turn both off to browse offline. [See what stays on your PC](docs/PRIVACY.md).
 
-## Playing for a Discord Quest?
+**No session button?** Check whether a running game has priority. Some titles use shared launchers or require a specific installation path. For those games, a local timer may be the only option. Updating the catalog changes search and detection, but companion filenames are restricted to the catalog shipped in this build.
 
-Keep **Give running games priority** on. Accept the Quest in Discord, read its requirements, then launch the game normally. When Playmark recognizes it, **Game detected** shows the title and time since detection. Playmark stops its own manual activity and leaves Discord to handle the game. Manual sharing stays off when you finish.
-
-Use the timer as a session clock. **Check the Quest in Discord for actual progress.** Playmark can't read your Quest progress, complete objectives, or claim rewards. Sharing a title manually doesn't count as playing the game. See the [Discord Quests FAQ](https://support.discord.com/hc/en-us/articles/22225719947543-Discord-Quests-FAQ) for eligibility and tracking.
-
-## Choose what goes online
-
-Open the gear in the upper-right corner. You can load artwork and keep your search text local. To browse without requesting any images or Steam results, switch both options off and click **Save**.
-
-| Action | What happens |
-| --- | --- |
-| Search with the default settings | Playmark searches the bundled catalog on your PC. |
-| Share an activity | The Discord desktop app receives the title, start time and optional artwork. Your Discord settings control visibility. |
-| **Load game logos and covers** (on by default) | Discord and Steam serve images. Steam receives game IDs to look up covers. |
-| **Search Steam** (off by default) | Steam receives catalog searches of two or more characters. |
-| Click **Update catalog** | Playmark downloads a new copy of the public catalog from Discord. |
-
-Playmark has no analytics or developer server. Your process list, Discord account details, favorites and history aren't sent to the developer. [Read the data flow and storage details](docs/PRIVACY.md).
-
-## Troubleshooting
-
-**The share button is disabled.** Look for a game under **Game detected**. Close that game or turn off **Give running games priority** in Settings. This only changes Playmark's behavior.
-
-**Discord is open but my friends can't see the activity.** The indicator only checks whether the desktop app is running. Check your Application ID, Activity Sharing, and server settings. If Discord restarted, click **Show on Discord** again.
-
-**A game is missing or misidentified.** Try **Update catalog**. Some launchers and shared executable names are skipped to avoid false matches. You can still use a custom title. [Report a mismatch](https://github.com/SimplyMar/Playmark/issues) with the game name and steps to reproduce. Leave out account details and private paths.
-
-**There are no pictures.** Check your connection and **Settings → Load game logos and covers**. Upgrading from 1.1.0 keeps any saved online preference until you change it. Some games don't have artwork.
+**Windows blocked the session?** Playmark needs permission to start its bundled companion in the app's local data folder. Check the Windows error and your organization's software policy. Leave security protections enabled.
 
 ## Build from source
 
-Use Windows x64 with Node.js and npm, stable Rust for MSVC, the Microsoft C++ build tools, and WebView2. See [Tauri's Windows prerequisites](https://v2.tauri.app/start/prerequisites/).
+Use Windows x64, Node.js and npm, stable Rust for MSVC, the Microsoft C++ build tools, WebView2 and the .NET Framework 4.x C# compiler. See [Tauri's Windows prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```powershell
-git clone https://github.com/SimplyMar/Playmark.git
-cd Playmark
 npm ci
 npm test
 npm run tauri build
 ```
 
-Run `npm run tauri dev` for development. The portable executable is in `src-tauri/target/release/` and the installer is in `src-tauri/target/release/bundle/nsis/`. The default tests use a simulated Discord connection. The ignored live tests can contact Steam or change a real Discord activity. Run only the specific test you intend to use.
+Run `npm run tauri dev` for development. The build compiles `src-tauri/companion/Session.cs` once and embeds the result in Playmark. The portable executable is in `src-tauri/target/release/` and the installer is in `src-tauri/target/release/bundle/nsis/`. Default tests don't change Discord activity.
 
 The bundled snapshot comes from [Discord's detectable applications](https://discord.com/api/v10/applications/detectable). To refresh it for a build, run `npm run snapshot` and review the changes. The catalog can include other apps and titles in their original languages.
 

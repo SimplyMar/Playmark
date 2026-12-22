@@ -1,6 +1,6 @@
 use super::{
     games::{Catalog, Game},
-    rpc,
+    session::{self, Session},
 };
 use serde::Serialize;
 use std::{
@@ -24,11 +24,11 @@ struct Status {
     detected: u64,
     note: String,
     automatic: bool,
-    ready: bool,
+    session_file: String,
 }
 enum Action {
     Show(Game, oneshot::Sender<Result<Status, String>>),
-    Stop,
+    Stop(oneshot::Sender<Status>),
     Quit,
     Auto(bool),
 }
@@ -40,23 +40,20 @@ struct Core {
     client: reqwest::Client,
 }
 impl Core {
-    fn id(&self) -> String {
-        fs::read_to_string(self.dir.join("application-id.txt"))
-            .unwrap_or_default()
-            .trim()
-            .to_string()
-    }
     fn update(&self, s: &Status) {
         *self.status.lock().unwrap() = s.clone()
     }
-    fn scan(&self, s: &mut Status) {
-        let (discord, games) = self.catalog.read().unwrap().running(s.automatic);
+    fn scan(&self, s: &mut Status, session: &Option<Session>) {
+        let (discord, games) = self
+            .catalog
+            .read()
+            .unwrap()
+            .running(s.automatic, session.as_ref().map(Session::pid));
         s.discord = discord;
         if games.first().map(|g| &g.id) != s.running.first().map(|g| &g.id) {
             s.detected = if games.is_empty() { 0 } else { now() };
         }
         s.running = games;
-        s.ready = rpc::valid_id(&self.id());
     }
 }
 fn now() -> u64 {
@@ -68,46 +65,89 @@ fn now() -> u64 {
 fn prefer_native(s: &Status) -> bool {
     s.automatic && !s.running.is_empty()
 }
+fn end_session(s: &mut Status, session: &mut Option<Session>) {
+    drop(session.take());
+    s.active = None;
+    s.start = 0;
+    s.note.clear();
+    s.session_file.clear();
+}
+fn check_games(db: &Core, s: &mut Status, session: &mut Option<Session>) {
+    db.scan(s, session);
+    if prefer_native(s) && session.is_some() {
+        end_session(s, session);
+        s.note = "Session ended because a game opened.".into();
+    }
+}
+
 async fn worker(app: tauri::AppHandle, db: Arc<Core>, mut rx: UnboundedReceiver<Action>) {
     let mut s = db.status.lock().unwrap().clone();
-    let mut pipe = None;
-    let mut ticker = tokio::time::interval(Duration::from_secs(3));
+    let mut session: Option<Session> = None;
+    let mut ticker = tokio::time::interval(Duration::from_millis(500));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut ticks = 0;
     loop {
-        tokio::select! {
-            Some(msg)=rx.recv()=>match msg{
-                Action::Show(g,reply)=>{
-                    db.scan(&mut s);
-                    if prefer_native(&s){
-                        let _=reply.send(Err("A game is running. Discord handles its activity.".into()));continue
-                    }
-                    let id=db.id();
-                    if !rpc::valid_id(&id){let _=reply.send(Err("Enter your Application ID in Settings.".into()));continue}
-                    rpc::clear(&mut pipe).await;
-                    s.active=None;s.note.clear();s.start=now();
-                    let result=match rpc::start(&id,&g,s.start).await{
-                        Ok((p,note))=>{pipe=Some(p);s.active=Some(g);s.note=note;s.discord=true;Ok(s.clone())}
-                        Err(e)=>{s.note=format!("Connection failed. {e}");Err(s.note.clone())}
-                    };
-                    db.update(&s);let _=reply.send(result);
-                }
-                Action::Stop=>{rpc::clear(&mut pipe).await;s.active=None;s.note.clear();}
-                Action::Quit=>{rpc::clear(&mut pipe).await;app.exit(0);break}
-                Action::Auto(value)=>{s.automatic=value;db.scan(&mut s);}
-            },
+        let action = tokio::select! {
+            msg=rx.recv()=>msg,
             _=ticker.tick()=>{
-                db.scan(&mut s);
-                if rpc::monitor(&mut pipe).await.is_err(){
-                    pipe=None;s.active=None;s.note="Discord disconnected. Click Show on Discord to start again.".into();
+                if session.as_mut().is_some_and(|child|!child.is_open()){
+                    end_session(&mut s,&mut session);
                 }
+                if ticks==0 {check_games(&db,&mut s,&mut session);}
+                ticks=(ticks+1)%6;
+                db.update(&s);
+                continue
+            }
+        };
+        match action {
+            Some(Action::Show(g, reply)) => {
+                check_games(&db, &mut s, &mut session);
+                if prefer_native(&s) {
+                    db.update(&s);
+                    let _ = reply.send(Err("A running game has priority.".into()));
+                    continue;
+                }
+                end_session(&mut s, &mut session);
+                db.update(&s);
+                let base = db.dir.clone();
+                let game = g.clone();
+                let launched =
+                    tauri::async_runtime::spawn_blocking(move || Session::start(&base, &game))
+                        .await
+                        .map_err(|e| e.to_string())
+                        .and_then(|r| r);
+                let result = match launched {
+                    Ok(child) => {
+                        s.start = now();
+                        s.session_file = child.file.clone();
+                        if child.local_only() {
+                            s.note = "Local timer only. No matching game filename.".into();
+                        }
+                        s.active = Some(g);
+                        session = Some(child);
+                        Ok(s.clone())
+                    }
+                    Err(e) => Err(e),
+                };
+                db.update(&s);
+                let _ = reply.send(result);
+            }
+            Some(Action::Stop(reply)) => {
+                end_session(&mut s, &mut session);
+                db.update(&s);
+                let _ = reply.send(s.clone());
+            }
+            Some(Action::Quit) | None => {
+                end_session(&mut s, &mut session);
+                app.exit(0);
+                break;
+            }
+            Some(Action::Auto(value)) => {
+                s.automatic = value;
+                check_games(&db, &mut s, &mut session);
+                db.update(&s);
             }
         }
-        if prefer_native(&s) && s.active.is_some() {
-            rpc::clear(&mut pipe).await;
-            s.active = None;
-            s.note = "Manual sharing stopped when the game opened.".into()
-        }
-        db.update(&s)
     }
 }
 
@@ -116,19 +156,16 @@ fn status(db: State<'_, Arc<Core>>) -> Status {
     db.status.lock().unwrap().clone()
 }
 #[tauri::command]
-fn settings(db: State<'_, Arc<Core>>) -> (String, usize) {
-    (db.id(), db.catalog.read().unwrap().all.len())
+fn settings(db: State<'_, Arc<Core>>) -> usize {
+    db.catalog.read().unwrap().all.len()
 }
 #[tauri::command]
-fn configure(db: State<'_, Arc<Core>>, id: String, automatic: bool) -> Result<(), String> {
-    if !id.is_empty() && !rpc::valid_id(&id) {
-        return Err("The Application ID must contain 17 to 20 digits.".into());
-    }
-    if db.id() != id && db.status.lock().unwrap().active.is_some() {
-        return Err("Stop sharing before changing the ID.".into());
-    }
-    fs::write(db.dir.join("application-id.txt"), id)
-        .and_then(|_| fs::write(db.dir.join("auto.txt"), automatic.to_string()))
+fn session_name(game: Game) -> Option<String> {
+    session::title_file(&game)
+}
+#[tauri::command]
+fn configure(db: State<'_, Arc<Core>>, automatic: bool) -> Result<(), String> {
+    fs::write(db.dir.join("auto.txt"), automatic.to_string())
         .map_err(|_| "Could not save settings.")?;
     db.tx
         .send(Action::Auto(automatic))
@@ -216,8 +253,12 @@ async fn show_game(db: State<'_, Arc<Core>>, mut game: Game) -> Result<Status, S
     rx.await.map_err(|_| "Connection lost.".to_string())?
 }
 #[tauri::command]
-fn stop(db: State<'_, Arc<Core>>) {
-    let _ = db.tx.send(Action::Stop);
+async fn stop(db: State<'_, Arc<Core>>) -> Result<Status, String> {
+    let (tx, rx) = oneshot::channel();
+    db.tx
+        .send(Action::Stop(tx))
+        .map_err(|_| "Playmark has stopped.")?;
+    rx.await.map_err(|_| "Connection lost.".into())
 }
 #[tauri::command]
 fn quit(db: State<'_, Arc<Core>>) {
@@ -245,7 +286,7 @@ pub fn run() {
             let automatic = fs::read_to_string(dir.join("auto.txt")).unwrap_or_default() != "false";
             let (tx, rx) = unbounded_channel();
             let client = reqwest::Client::builder()
-                .user_agent("Playmark/1.1 (Windows)")
+                .user_agent("Playmark/1.2 (Windows)")
                 .timeout(Duration::from_secs(18))
                 .build()?;
             let core = Arc::new(Core {
@@ -272,7 +313,17 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            status, settings, configure, search, steam, banner, refresh, show_game, stop, quit
+            status,
+            settings,
+            session_name,
+            configure,
+            search,
+            steam,
+            banner,
+            refresh,
+            show_game,
+            stop,
+            quit
         ])
         .run(tauri::generate_context!())
         .expect("Could not start Playmark")
@@ -295,7 +346,7 @@ mod tests {
     #[test]
     fn running_scan() {
         let c = Catalog::parse(include_bytes!("../catalog.json")).unwrap();
-        let (_, games) = c.running(false);
+        let (_, games) = c.running(false, None);
         assert!(games.is_empty());
     }
 }

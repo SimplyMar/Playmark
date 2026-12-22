@@ -7,4 +7,4 @@ fn playmark_run() {
 }
 mod app;
 mod games;
-mod rpc;
+mod session;
