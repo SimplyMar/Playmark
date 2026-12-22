@@ -77,13 +77,16 @@ function duration(seconds: number) {
     .map((s) => String(s).padStart(2, "0"))
     .join(":");
 }
-const onlineEnabled = () => localStorage.getItem("online") === "yes";
+// Version 1.1 used one switch for artwork and Steam search.
+const artworkEnabled = () =>
+  (localStorage.getItem("artwork") ?? localStorage.getItem("online")) !== "no";
+const steamSearchEnabled = () => localStorage.getItem("online") === "yes";
 const cache = new Map<string, string>();
 function Art({ game: g, wide = false }: { game: Game; wide?: boolean }) {
   const [i, next] = useState(0);
   const [poster, setPoster] = useState(cache.get(g.steam) || "");
   useEffect(() => {
-    if (!onlineEnabled() || !wide || !g.steam || cache.has(g.steam)) return;
+    if (!artworkEnabled() || !wide || !g.steam || cache.has(g.steam)) return;
     let live = true;
     const timer = setTimeout(
       () =>
@@ -103,7 +106,7 @@ function Art({ game: g, wide = false }: { game: Game; wide?: boolean }) {
       live = false;
     };
   }, [g.steam, wide]);
-  if (!onlineEnabled())
+  if (!artworkEnabled())
     return wide ? null : (
       <div className="art initials" aria-hidden="true">
         {g.name
@@ -114,10 +117,11 @@ function Art({ game: g, wide = false }: { game: Game; wide?: boolean }) {
           .toUpperCase()}
       </div>
     );
-  if (wide && (!poster || i > 0)) return null;
+  if (wide && !poster) return null;
   const urls = [
     ...new Set((wide ? [poster, g.icon] : [g.icon, poster]).filter(Boolean)),
   ];
+  if (wide && !urls[i]) return null;
   return (
     <div className={wide ? "poster" : "art"}>
       {urls[i] ? (
@@ -147,7 +151,8 @@ function App() {
   const [busy, working] = useState(false),
     [loading, wait] = useState(true),
     [net, network] = useState("");
-  const [allowOnline, setOnline] = useState(onlineEnabled);
+  const [allowArtwork, setArtwork] = useState(artworkEnabled);
+  const [allowSteam, setSteam] = useState(steamSearchEnabled);
   const [config, setConfig] = useState(""),
     [auto, automatic] = useState(true),
     [count, total] = useState(0),
@@ -239,7 +244,7 @@ function App() {
   useEffect(() => {
     steamList([]);
     network("");
-    if (!onlineEnabled() || tab || query.length < 2) return;
+    if (!steamSearchEnabled() || tab || query.length < 2) return;
     let live = true;
     network("Searching Steam…");
     const id = setTimeout(
@@ -300,7 +305,8 @@ function App() {
   async function prefs() {
     try {
       const [id, n] = await invoke<[string, number]>("settings");
-      setOnline(onlineEnabled());
+      setArtwork(artworkEnabled());
+      setSteam(steamSearchEnabled());
       setConfig(id);
       total(n);
       automatic(status.automatic);
@@ -311,13 +317,15 @@ function App() {
   }
   const [problem, setProblem] = useState("");
   async function apply() {
-    const previousOnline = onlineEnabled();
+    const reload =
+      allowArtwork !== artworkEnabled() || allowSteam !== steamSearchEnabled();
     try {
       await invoke("configure", { id: config.trim(), automatic: auto });
-      localStorage.setItem("online", allowOnline ? "yes" : "no");
+      localStorage.setItem("artwork", allowArtwork ? "yes" : "no");
+      localStorage.setItem("online", allowSteam ? "yes" : "no");
       setProblem("");
       dialog.current?.close();
-      if (onlineEnabled() !== previousOnline) {
+      if (reload) {
         location.reload();
         return;
       }
@@ -349,7 +357,7 @@ function App() {
     working(true);
     try {
       const s = await invoke<Status>("show_game", {
-        game: onlineEnabled() ? g : { ...g, icon: "" },
+        game: artworkEnabled() ? g : { ...g, icon: "" },
       });
       setStatus(s);
       time(Date.now());
@@ -739,16 +747,24 @@ function App() {
           <label className="toggle">
             <input
               type="checkbox"
-              checked={allowOnline}
-              onChange={(e) => setOnline(e.target.checked)}
-            />{" "}
-            Search Steam and load online artwork
+              checked={allowArtwork}
+              onChange={(e) => setArtwork(e.target.checked)}
+            />
+            Load game logos and covers
           </label>
           <p>
-            Steam receives catalog searches of two or more characters and game
-            IDs. Discord and Steam serve images. Leave this off to search
-            locally.
+            Images load from Discord and Steam. Steam receives game IDs for
+            covers.
           </p>
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={allowSteam}
+              onChange={(e) => setSteam(e.target.checked)}
+            />
+            Search Steam
+          </label>
+          <p>Send searches of two or more characters to Steam as you type.</p>
           <div className="line">
             <strong>{count.toLocaleString("en-US")} local titles</strong>
             <Button

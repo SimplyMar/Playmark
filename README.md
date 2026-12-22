@@ -6,7 +6,7 @@ Pick a game, preview your Discord activity, and share it from Windows. When you 
 
 ![Playmark showing a game preview with online artwork enabled](docs/catalog.png)
 
-The catalog works offline. Online artwork is optional and turned on in the screenshot above. Closing the window quits Playmark. There's no tray app, startup task, or Playmark account.
+Logos and covers load automatically when available. Search stays on your PC unless you turn on Steam search. The catalog still works offline. Closing the window quits Playmark. There's no tray app, startup task, or Playmark account.
 
 ## First run
 
@@ -21,7 +21,7 @@ You can browse and detect running games without an ID. Playmark never needs your
 
 Press **Ctrl + K** and try `cod black ops 7`. Pick a result and check the preview on the right. If the catalog misses a title, type its full name and choose **Use “…”** below the results. Press **Esc** to clear the search.
 
-![Local search for a game in Playmark](docs/search.png)
+![Local search with artwork turned off](docs/search.png)
 
 - **Show on Discord** starts a manual activity and a fresh timer. It doesn't launch the game.
 - **Switch game on Discord** replaces the previous title and resets the timer.
@@ -38,13 +38,14 @@ Use the timer as a session clock. **Check the Quest in Discord for actual progre
 
 ## Choose what goes online
 
-![Playmark settings for game detection, online search and catalog updates](docs/settings.png)
+Open the gear in the upper-right corner. You can load artwork and keep your search text local. To browse without requesting any images or Steam results, switch both options off and click **Save**.
 
 | Action | What happens |
 | --- | --- |
 | Search with the default settings | Playmark searches the bundled catalog on your PC. |
 | Share an activity | The Discord desktop app receives the title, start time and optional artwork. Your Discord settings control visibility. |
-| Enable **Search Steam and load online artwork** | Steam receives catalog searches of two or more characters and game IDs. Images load from Discord or Steam. |
+| **Load game logos and covers** (on by default) | Discord and Steam serve images. Steam receives game IDs to look up covers. |
+| **Search Steam** (off by default) | Steam receives catalog searches of two or more characters. |
 | Click **Update catalog** | Playmark downloads a new copy of the public catalog from Discord. |
 
 Playmark has no analytics or developer server. Your process list, Discord account details, favorites and history aren't sent to the developer. [Read the data flow and storage details](docs/PRIVACY.md).
@@ -57,7 +58,7 @@ Playmark has no analytics or developer server. Your process list, Discord accoun
 
 **A game is missing or misidentified.** Try **Update catalog**. Some launchers and shared executable names are skipped to avoid false matches. You can still use a custom title. [Report a mismatch](https://github.com/SimplyMar/Playmark/issues) with the game name and steps to reproduce. Leave out account details and private paths.
 
-**There are no pictures.** Local search uses initials. Enable online artwork if you want covers. Some games don't have one.
+**There are no pictures.** Check your connection and **Settings → Load game logos and covers**. Upgrading from 1.1.0 keeps any saved online preference until you change it. Some games don't have artwork.
 
 ## Build from source
 

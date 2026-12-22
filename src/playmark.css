@@ -377,7 +377,7 @@ dialog::backdrop {
 dialog label {
   display: block;
   font-weight: 600;
-  margin: 20px 0 6px;
+  margin: 14px 0 5px;
 }
 #appId {
   width: 100%;
@@ -386,7 +386,7 @@ dialog label {
   height: 40px;
 }
 dialog p {
-  margin: 8px 0 16px;
+  margin: 6px 0 12px;
 }
 dialog h2 {
   font-size: 20px;
