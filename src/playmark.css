@@ -378,10 +378,29 @@ dialog label {
   font-weight: 600;
   margin: 14px 0 5px;
 }
-.fileName {
-  display: inline;
-  color: var(--foreground);
-  font-size: inherit;
+.processInfo {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  background: var(--sel);
+  border-radius: 8px;
+  border-left: 3px solid var(--primary);
+  user-select: text;
+}
+.processInfo span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 540;
+}
+.processInfo code,
+.runningFile {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+.processInfo code {
+  font-size: 14px;
+  font-weight: 600;
 }
 dialog p {
   margin: 6px 0 12px;
@@ -455,4 +474,35 @@ dialog h2 {
   font-size: 17px;
   background: var(--sel);
   letter-spacing: -0.03em;
+}
+
+.matchFilter {
+  font-size: 13px;
+  font-weight: 550;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+  border-radius: 7px;
+  padding: 5px 8px;
+  max-width: 58%;
+  cursor: pointer;
+}
+.registerHelp {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.registerHelp summary {
+  color: var(--primary);
+  cursor: pointer;
+  font-weight: 560;
+}
+.registerHelp ol { list-style: decimal; padding-left: 20px; margin: 9px 0; }
+.registerHelp li { margin-top: 4px; }
+.registerHelp b { font-weight: 580; color: var(--foreground); }
+.regTitle { user-select: text; overflow-wrap: anywhere; }
+.netStatus { padding: 0 28px 6px; }
+.processInfo[data-local="true"] {
+  background: var(--muted);
+  border-color: var(--muted-foreground);
 }

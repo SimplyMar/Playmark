@@ -1,6 +1,6 @@
 {
   "name": "playmark",
-  "version": "1.2.0",
+  "version": "1.6.0",
   "description": "Playmark for Windows",
   "scripts": {
     "test": "cargo test --release --locked --manifest-path src-tauri/Cargo.toml",

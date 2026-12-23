@@ -1,6 +1,7 @@
 use super::{
     games::{Catalog, Game},
-    session::{self, Session},
+    plans,
+    session::Session,
 };
 use serde::Serialize;
 use std::{
@@ -25,6 +26,7 @@ struct Status {
     note: String,
     automatic: bool,
     session_file: String,
+    session_pid: Option<u32>,
 }
 enum Action {
     Show(Game, oneshot::Sender<Result<Status, String>>),
@@ -69,6 +71,7 @@ fn end_session(s: &mut Status, session: &mut Option<Session>) {
     drop(session.take());
     s.active = None;
     s.start = 0;
+    s.session_pid = None;
     s.note.clear();
     s.session_file.clear();
 }
@@ -79,7 +82,11 @@ fn check_games(db: &Core, s: &mut Status, session: &mut Option<Session>) {
         s.note = "Session ended because a game opened.".into();
     }
 }
-
+fn tick_session(s: &mut Status, session: &mut Option<Session>) {
+    if session.as_mut().is_some_and(|w| !w.is_open()) {
+        end_session(s, session);
+    }
+}
 async fn worker(app: tauri::AppHandle, db: Arc<Core>, mut rx: UnboundedReceiver<Action>) {
     let mut s = db.status.lock().unwrap().clone();
     let mut session: Option<Session> = None;
@@ -90,9 +97,7 @@ async fn worker(app: tauri::AppHandle, db: Arc<Core>, mut rx: UnboundedReceiver<
         let action = tokio::select! {
             msg=rx.recv()=>msg,
             _=ticker.tick()=>{
-                if session.as_mut().is_some_and(|child|!child.is_open()){
-                    end_session(&mut s,&mut session);
-                }
+                tick_session(&mut s,&mut session);
                 if ticks==0 {check_games(&db,&mut s,&mut session);}
                 ticks=(ticks+1)%6;
                 db.update(&s);
@@ -120,9 +125,12 @@ async fn worker(app: tauri::AppHandle, db: Arc<Core>, mut rx: UnboundedReceiver<
                     Ok(child) => {
                         s.start = now();
                         s.session_file = child.file.clone();
-                        if child.local_only() {
-                            s.note = "Local timer only. No matching game filename.".into();
+                        if child.temporary_fallback {
+                            s.note =
+                                "The usual folder is occupied. This session uses a temporary path."
+                                    .into();
                         }
+                        s.session_pid = Some(child.pid());
                         s.active = Some(g);
                         session = Some(child);
                         Ok(s.clone())
@@ -160,8 +168,8 @@ fn settings(db: State<'_, Arc<Core>>) -> usize {
     db.catalog.read().unwrap().all.len()
 }
 #[tauri::command]
-fn session_name(game: Game) -> Option<String> {
-    session::title_file(&game)
+fn session_info(game: Game) -> plans::Plan {
+    plans::resolve(&game)
 }
 #[tauri::command]
 fn configure(db: State<'_, Arc<Core>>, automatic: bool) -> Result<(), String> {
@@ -176,11 +184,17 @@ async fn search(
     db: State<'_, Arc<Core>>,
     query: String,
     limit: usize,
+    matched_only: Option<bool>,
 ) -> Result<Vec<Game>, String> {
     let db = db.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || db.catalog.read().unwrap().search(&query, limit))
-        .await
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        db.catalog
+            .read()
+            .unwrap()
+            .search_filtered(&query, limit, matched_only)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 #[tauri::command]
 async fn steam(db: State<'_, Arc<Core>>, query: String) -> Result<Vec<Game>, String> {
@@ -241,10 +255,10 @@ async fn refresh(db: State<'_, Arc<Core>>) -> Result<usize, String> {
 async fn show_game(db: State<'_, Arc<Core>>, mut game: Game) -> Result<Status, String> {
     game.name = game.name.trim().to_string();
     if game.name.is_empty()
-        || game.name.chars().count() > 128
+        || game.name.chars().count() > 256
         || game.name.chars().any(char::is_control)
     {
-        return Err("Enter a title between 1 and 128 characters.".into());
+        return Err("Enter a title between 1 and 256 characters.".into());
     }
     let (tx, rx) = oneshot::channel();
     db.tx
@@ -286,7 +300,7 @@ pub fn run() {
             let automatic = fs::read_to_string(dir.join("auto.txt")).unwrap_or_default() != "false";
             let (tx, rx) = unbounded_channel();
             let client = reqwest::Client::builder()
-                .user_agent("Playmark/1.2 (Windows)")
+                .user_agent("Playmark/1.6 (Windows)")
                 .timeout(Duration::from_secs(18))
                 .build()?;
             let core = Arc::new(Core {
@@ -315,7 +329,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             status,
             settings,
-            session_name,
+            session_info,
             configure,
             search,
             steam,

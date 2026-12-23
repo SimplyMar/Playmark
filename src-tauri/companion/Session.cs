@@ -6,12 +6,15 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Playmark Session")]
 [assembly: AssemblyProduct("Playmark")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
 
 internal static class Session {
     [STAThread]
     private static void Main(string[] args) {
-        if (args.Length != 1 || !Console.IsInputRedirected || !Console.IsOutputRedirected) return;
+        if (!Console.IsInputRedirected || !Console.IsOutputRedirected) return;
+        if (args.Length == 3 && args[0] == "-game" && (args[1] == "tf" || args[1] == "hl2"))
+            args = new string[] { args[2] };
+        if (args.Length != 1) return;
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         using (Form window = new Form())
@@ -37,10 +40,10 @@ internal static class Session {
             close.Click += delegate { window.Close(); };
             window.CancelButton = close;
             window.Controls.AddRange(new Control[] {
-                new Label { Text = "PLAYMARK   /   SESSION", ForeColor = mint, AutoSize = true, Location = new Point(21, 18) },
+                new Label { Text = "PLAYMARK   /   PID " + Process.GetCurrentProcess().Id, ForeColor = mint, AutoSize = true, Location = new Point(21, 18) },
                 new Label { Text = args[0], Font = heading, AutoEllipsis = true, UseMnemonic = false,
                     Location = new Point(19, 46), Size = new Size(380, 38) },
-                new Label { Text = "You can minimize this window. Closing it ends the session. Discord controls activity detection.",
+                new Label { Text = "Minimize to keep this session running. Closing this window stops the Playmark process.",
                     Location = new Point(21, 90), Size = new Size(380, 56), ForeColor = Color.LightGray },
                 clock, close
             });

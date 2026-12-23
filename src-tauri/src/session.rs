@@ -1,46 +1,37 @@
-use crate::games::{Catalog, Game};
+use crate::{games::Game, plans};
 use std::{
     fs::OpenOptions,
     io::{self, Read, Write},
     os::windows::fs::OpenOptionsExt,
     path::Path,
     process::{Child, Command, Stdio},
-    sync::{mpsc, OnceLock},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
 
 const COMPANION: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/Playmark.Session.exe"));
-const LOCAL: &str = "Playmark Session.exe";
-
-// Neither a downloaded catalog, custom text nor a WebView request can supply
-// a path or executable. Only unambiguous game titles from this build qualify.
-pub fn title_file(game: &Game) -> Option<String> {
-    static BUNDLED: OnceLock<Catalog> = OnceLock::new();
-    let catalog = BUNDLED.get_or_init(|| {
-        Catalog::parse(include_bytes!("../catalog.json")).expect("bundled catalog")
-    });
-    catalog.title_file(game)
-}
 
 pub struct Session {
     child: Child,
     _folder: tempfile::TempDir,
     pub file: String,
+    pub temporary_fallback: bool,
 }
 
 impl Session {
     pub fn start(base: &Path, game: &Game) -> Result<Self, String> {
-        let file = title_file(game).unwrap_or_else(|| LOCAL.to_string());
-        Self::launch(base, &game.name, file)
+        let plan = plans::resolve(game);
+        Self::launch(base, &game.name, &plan)
             .map_err(|e| format!("Could not open the Playmark session window. {e}"))
     }
 
-    fn launch(base: &Path, title: &str, file: String) -> io::Result<Self> {
-        let folder = tempfile::Builder::new()
-            .prefix("session-")
-            .tempdir_in(base)?;
-        let path = folder.path().join(&file);
+    fn launch(base: &Path, title: &str, plan: &plans::Plan) -> io::Result<Self> {
+        let (folder, temporary_fallback) = plan.folder(base)?;
+        // Each directory is new and private to this one session. Never use
+        // existing folders, install locations or a path supplied by the UI.
+        let path = plan.create_path(folder.path())?;
+        let file = plan.filename().to_owned();
         // Always create our own file. Never open or replace an existing executable.
         let mut output = OpenOptions::new()
             .create_new(true)
@@ -49,8 +40,15 @@ impl Session {
             .open(&path)?;
         output.write_all(COMPANION)?;
         drop(output);
-        let mut child = Command::new(&path)
-            .current_dir(folder.path())
+        if file != "Playmark Session.exe" {
+            crate::version_info::set_session_title(&path, title, &file)?;
+        }
+        let mut command = Command::new(&path);
+        if let Some(key) = plan.selector() {
+            command.args(["-game", key]);
+        }
+        let mut child = command
+            .current_dir(path.parent().unwrap())
             .arg(title)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -60,6 +58,7 @@ impl Session {
         let mut session = Self {
             child,
             _folder: folder,
+            temporary_fallback,
             file,
         };
         let (tx, rx) = mpsc::channel();
@@ -82,9 +81,6 @@ impl Session {
     pub fn is_open(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }
-    pub fn local_only(&self) -> bool {
-        self.file == LOCAL
-    }
 }
 impl Drop for Session {
     fn drop(&mut self) {
@@ -105,40 +101,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ambiguous_or_path_dependent_titles_stay_local() {
-        let c=Catalog::parse(br#"[
-            {"id":"1","name":"Comet","themes":["Test"],"executables":[{"os":"win32","name":"comet.exe"}]},
-            {"id":"2","name":"Shared","themes":["Test"],"executables":[{"os":"win32","name":"shared.exe"}]},
-            {"id":"3","name":"Other","themes":["Test"],"executables":[{"os":"win32","name":"shared.exe"}]},
-            {"id":"4","name":"Orbit","themes":["Test"],"executables":[{"os":"win32","name":"bin/orbit.exe"}]}
-        ]"#).unwrap();
-        assert_eq!(c.title_file(&c.all[0]).as_deref(), Some("Comet.exe"));
-        assert!(c.title_file(&c.all[1]).is_none());
-        assert!(c.title_file(&c.all[3]).is_none());
-        let mut altered = c.all[0].clone();
-        altered.name = "Custom".into();
-        assert!(c.title_file(&altered).is_none());
-    }
-
-    #[test]
-    fn examples_and_custom_titles() {
-        let c = Catalog::parse(include_bytes!("../catalog.json")).unwrap();
-        for name in ["Wuthering Waves", "Silver Palace", "Terraria"] {
-            let mut g = c.search(name, 1).remove(0);
-            assert_eq!(title_file(&g), Some(format!("{name}.exe")));
-            g.id = "m:custom".into();
-            assert!(title_file(&g).is_none());
-        }
-        for name in [
-            "../example",
-            r"C:\test",
-            "con",
-            "COM1",
-            "a.exe",
-            "a:b",
-            "a\u{202e}exe",
-        ] {
-            assert!(!crate::games::valid_stem(name));
+    fn session_resource_matches_the_selected_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("endfield.exe");
+        std::fs::write(&path, COMPANION).unwrap();
+        crate::version_info::set_session_title(&path, "ARKNIGHTS: ENDFIELD", "endfield.exe")
+            .unwrap();
+        let image = std::fs::read(path).unwrap();
+        for text in ["ARKNIGHTS: ENDFIELD", "endfield.exe", "Playmark.Session"] {
+            let encoded: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            assert!(image.windows(encoded.len()).any(|bytes| bytes == encoded));
         }
     }
 }

@@ -1,37 +1,67 @@
 # Playmark for Windows
 
-Choose a title and start a session in a small Windows companion window. Minimize it to keep the timer going or close it to end the session. You no longer need a Discord Application ID.
+Pick a title, preview its Windows process name and start a timed session. Playmark runs its own companion without installing or launching the game.
 
-**[Download for Windows x64](https://github.com/SimplyMar/Playmark/releases/latest)** · [First run](#first-run) · [Privacy](docs/PRIVACY.md) · [Build from source](#build-from-source)
+**[Download Playmark for Windows x64](https://github.com/SimplyMar/Playmark/releases/latest)** · [Release notes](CHANGELOG.md) · [Privacy](docs/PRIVACY.md) · [Build from source](#build-from-source)
 
-![Playmark showing the session preview for Wuthering Waves](docs/catalog.png)
+![Playmark showing the game catalog and the process preview before a session starts](docs/catalog.png)
+
+## Choose a download
+
+| File | When to use it |
+| --- | --- |
+| **Windows-x64-Setup.exe** | Install Playmark or update an existing installation. |
+| **Windows-x64-Portable.zip** | Extract the ZIP and open `Playmark.exe` without installing it. |
+| **Catalog.csv** | Look up a title, its detection method and the reason for that choice. |
+| **Source.zip** | Inspect or build the source at the release tag. |
+| **SHA256SUMS.txt** | Compare the SHA-256 checksum for your download with the published value. |
+
+The installer and portable app share settings, favorites and recent titles on the same Windows account. Both require WebView2 and .NET Framework 4.8. The Windows builds are unsigned.
 
 ## First run
 
-1. Quit older copies of Playmark, including any copy in the system tray. Install the Windows x64 build or extract the portable ZIP and open `Playmark.exe`. Both use [WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) and .NET Framework 4.8. These builds are unsigned.
-2. Open Discord desktop if you want to check activity. Review [Activity Sharing](https://support.discord.com/hc/en-us/articles/7931156448919-Activity-Sharing-on-Discord-FAQ) to choose who can see it.
-3. Press **Ctrl + K** and search for a title. Pick a result and check **Session preview**. Selecting a game alone doesn't open a session.
-4. Click **Start session**. Keep the companion open or minimized. Check Discord itself for the activity that others may see.
+1. Finish any active session and quit older copies of Playmark. Run the installer or open the extracted portable app.
+2. Press **Ctrl + K** and search for a title. Pick a result and check **Windows process**. Selecting a game only changes the preview.
+3. Click **Start**. To verify the filename and PID, open Task Manager and look under **Details**. The companion window can be minimized.
+4. Select another title and click **Switch session** to end the old process and start a new one. **Stop**, **End session** or closing either window ends the session. Closing the main window also quits Playmark.
 
-## What the controls do
+[Search preview](docs/search.png) · [Settings](docs/settings.png)
 
-- **Start session** opens Playmark's own companion under the filename in the preview. Wuthering Waves and Silver Palace are two supported examples. It never launches the actual game.
-- **Start local timer** opens a generic Playmark window for a custom title or a game without a suitable filename. Neither the display name nor Steam search results alone establish a filename match.
-- **Switch session** ends the previous window and starts a fresh timer. **Stop**, **End session**, or closing either window ends the session. Closing the main window also quits Playmark.
-- **Give running games priority** is on by default. If Playmark detects a matching game process, it ends its own companion and pauses manual starts. You can change this in Settings.
-- Click a star to save a title under **Favorites**. **Recent** keeps up to 40 titles on this PC. **Clear history** clears this local list.
+## Process names
 
-## What Discord sees
+| Catalog title | Windows filename |
+| --- | --- |
+| ARKNIGHTS: ENDFIELD | `endfield.exe` |
+| Wuthering Waves | `Wuthering Waves.exe` |
+| Silver Palace | `Silver Palace.exe` |
+| Path of Exile 2 | `path of exile 2\pathofexile.exe` |
+| Hollow Knight | `hollow_knight.exe` |
+| ELDEN RING | `game\eldenring.exe` |
 
-Playmark no longer sends Rich Presence updates. Discord can independently detect running applications. The session clock measures only how long the companion has been open. A filename match, a running timer, or a status on your profile does not prove actual gameplay or Quest progress. To participate in a Quest, follow its requirements in Discord and check progress there. See the [Discord Quests FAQ](https://support.discord.com/hc/en-us/articles/22225719947543-Discord-Quests-FAQ).
+Use the catalog filter to choose **All games**, **Windows matches only** or **Manual registration**. Favorites and Recent are independent of this filter.
 
-## Privacy and troubleshooting
+- **Catalog match** means Playmark found a Windows rule. When multiple games share a filename, the most specific matching folder wins. Equal matches stay manual. The preview flags folder-dependent rules, launcher names and game selectors that Discord may interpret differently.
+- **Manual registration** means the snapshot has no usable Windows rule. Each such bundled entry has a distinct companion filename and a repeatable path. Unlisted and custom titles use `Playmark Session.exe` instead.
+- All sessions run Playmark's companion. The Windows product name remains Playmark. No game is installed or launched. The timer measures the local session. Discord may detect this process independently. Playmark never sends Rich Presence updates.
 
-**No artwork?** Check your connection and **Load game logos and covers**. Images load from Discord and Steam when available. **Search Steam** is a separate option, off by default. Turn both off to browse offline. [See what stays on your PC](docs/PRIVACY.md).
+### Registering a session manually
 
-**No session button?** Check whether a running game has priority. Some titles use shared launchers or require a specific installation path. For those games, a local timer may be the only option. Updating the catalog changes search and detection, but companion filenames are restricted to the catalog shipped in this build.
+1. Start the session and keep the companion window open.
+2. In Discord desktop, open **User Settings** and select **Registered Games**.
+3. Choose **Add it!** and look for the selected title. Confirm only if you want to register the companion. Review activity privacy settings before sharing.
 
-**Windows blocked the session?** Playmark needs permission to start its bundled companion in the app's local data folder. Check the Windows error and your organization's software policy. Leave security protections enabled.
+[Discord's guide](https://support.discord.com/hc/en-us/articles/22489665250327-Recently-Played-Games-on-Profiles) describes this option. It may show a custom activity. Detection, official game artwork and persistence are not guaranteed.
+
+### Catalog coverage in 1.6
+
+The bundled snapshot contains 25,804 entries. Local checks found 10,372 Windows matches and 15,432 manual entries. Of the latter, 15,331 have no Windows executable entry, 43 have ambiguous matches, 40 have unsuitable paths or helper names and 18 only have unsupported formats or an explicit launcher flag. These counts describe the catalog, not live Discord results.
+
+## Settings and troubleshooting
+
+- **Give running games priority** ends the companion and pauses manual starts when Playmark detects another game. This is on by default. Playmark skips the PID of its own companion.
+- Click the star beside a title to save a favorite. **Recent** keeps up to 40 titles on this PC. **Clear history** clears the local list.
+- **Load game logos and covers** is on by default. **Search Steam** is off by default. Turn both off to browse offline. **Update catalog** updates search and detection. Only entries included in the build can supply companion filenames.
+- Windows needs to allow Playmark to run its companion in the app data folder. If a session fails to start, check the error and your organization's software policy. Leave security protections enabled.
 
 ## Build from source
 
@@ -40,10 +70,11 @@ Use Windows x64, Node.js and npm, stable Rust for MSVC, the Microsoft C++ build 
 ```powershell
 npm ci
 npm test
+$env:CARGO_ENCODED_RUSTFLAGS = @("--remap-path-prefix=$env:USERPROFILE=build", "--remap-path-prefix=$((Get-Location).Path)=playmark") -join [char]31
 npm run tauri build
 ```
 
-Run `npm run tauri dev` for development. The build compiles `src-tauri/companion/Session.cs` once and embeds the result in Playmark. The portable executable is in `src-tauri/target/release/` and the installer is in `src-tauri/target/release/bundle/nsis/`. Default tests don't change Discord activity.
+The build flags replace local profile and checkout paths in Rust diagnostics. Run `npm run tauri dev` for development. The build compiles `src-tauri/companion/Session.cs` once and embeds the result in Playmark. The portable executable is in `src-tauri/target/release/` and the installer is in `src-tauri/target/release/bundle/nsis/`. Default tests do not launch a session.
 
 The bundled snapshot comes from [Discord's detectable applications](https://discord.com/api/v10/applications/detectable). To refresh it for a build, run `npm run snapshot` and review the changes. The catalog can include other apps and titles in their original languages.
 

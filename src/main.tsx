@@ -31,10 +31,23 @@ type Game = {
   steam: string;
   genre: string;
 };
+const matchNotes: Record<string,string> = {
+  missing: "Discord lists this title without a Windows executable.",
+  shared: "Multiple titles share the same Windows rule.",
+  restricted: "The listed files are unsuitable for a game session.",
+  format: "The catalog only lists a launcher or a non-EXE file.",
+  unlisted: "This title is outside the bundled Windows catalog.",
+  folder: "The folder distinguishes this game. Discord may identify it differently.",
+  selector: "This title uses a game-specific launch option. Discord detection may vary.",
+  launcher: "The catalog lists a launcher filename. Discord may ignore it.",
+  matched: "Playmark opens a companion. Discord decides whether to display it.",
+};
+type MatchInfo = { relative: string; matched: boolean; reason: string };
 type Status = {
   active: Game | null;
   discord: boolean;
   session_file: string;
+  session_pid: number | null;
   running: Game[];
   automatic: boolean;
   start: number;
@@ -45,6 +58,7 @@ const initial: Status = {
   active: null,
   discord: false,
   session_file: "",
+  session_pid: null,
   running: [],
   automatic: true,
   start: 0,
@@ -69,7 +83,8 @@ function save(key: string, value: Game[]) {
 }
 const norm = (q: string) => q.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 function same(a: Game, b?: Game | null) {
-  return a.id === b?.id || !!(a.steam && a.steam === b?.steam);
+  return a.id === b?.id || !!(a.steam && a.steam === b?.steam &&
+    (a.id.startsWith("s") || b.id.startsWith("s")));
 }
 function duration(seconds: number) {
   const n = Math.max(0, seconds);
@@ -153,10 +168,9 @@ function App() {
     [net, network] = useState("");
   const [allowArtwork, setArtwork] = useState(artworkEnabled);
   const [allowSteam, setSteam] = useState(steamSearchEnabled);
-  const [sessionInfo, setSessionInfo] = useState<{
-    id: string;
-    name: string | null;
-  } | null>(null);
+  const [filter, setFilter] = useState("all");
+  const filtered = filter !== "all";
+  const [sessionInfo, setSessionInfo] = useState<(MatchInfo & {id: string}) | null>(null);
   const [auto, automatic] = useState(true),
     [count, total] = useState(0),
     [updating, update] = useState(false);
@@ -208,7 +222,7 @@ function App() {
   useEffect(() => {
     more(50);
     pane.current?.scrollTo(0, 0);
-  }, [q, tab]);
+  }, [q, tab, filter]);
   useLayoutEffect(() => {
     let live = true;
     if (tab !== 0) {
@@ -218,7 +232,7 @@ function App() {
     wait(true);
     const id = setTimeout(
       () =>
-        invoke<Game[]>("search", { query, limit })
+        invoke<Game[]>("search", { query, limit, matchedOnly: filtered ? filter === "windows" : null })
           .then((data) => {
             if (live) {
               list(data);
@@ -243,11 +257,11 @@ function App() {
       live = false;
       clearTimeout(id);
     };
-  }, [query, tab, limit, revision]);
+  }, [query, tab, limit, revision, filter]);
   useEffect(() => {
     steamList([]);
     network("");
-    if (!steamSearchEnabled() || tab || query.length < 2) return;
+    if (filtered || !steamSearchEnabled() || tab || query.length < 2) return;
     let live = true;
     network("Searching Steam…");
     const id = setTimeout(
@@ -268,11 +282,11 @@ function App() {
       clearTimeout(id);
       live = false;
     };
-  }, [query, tab, revision]);
+  }, [query, tab, revision, filtered]);
   const extra = online.filter(
     (g) => !games.some((b) => same(g, b) || norm(g.name) === norm(b.name)),
   );
-  const merged = [...games, ...extra];
+  const merged = filtered ? [...games] : [...games, ...extra];
   if (query)
     merged.sort(
       (a, b) =>
@@ -292,7 +306,7 @@ function App() {
     steam: "",
   };
   const canAdd =
-    !tab &&
+    !tab && !filtered &&
     query.length > 0 &&
     !rows.some((g) => g.name.toLowerCase() === query.toLowerCase());
   const game =
@@ -304,11 +318,11 @@ function App() {
     setSessionInfo(null);
     if (!gameId || !gameName || loading) return;
     let live = true;
-    invoke<string | null>("session_name", {
+    invoke<MatchInfo>("session_info", {
       game: { id: gameId, name: gameName, steam: "", icon: "", genre: "" },
     })
-      .then((name) => {
-        if (live) setSessionInfo({ id: gameId, name });
+      .then((info) => {
+        if (live) setSessionInfo({ id: gameId, ...info });
       })
       .catch((e) => {
         if (live) toast.error(String(e));
@@ -316,7 +330,7 @@ function App() {
     return () => {
       live = false;
     };
-  }, [gameId, gameName, loading]);
+  }, [gameId, gameName, loading, revision]);
   const preview = sessionInfo?.id === gameId ? sessionInfo : null;
   function star(g: Game) {
     const on = fav.some((t) => same(t, g));
@@ -374,9 +388,7 @@ function App() {
   async function play(g: Game) {
     working(true);
     try {
-      const s = await invoke<Status>("show_game", {
-        game: g,
-      });
+      const s = await invoke<Status>("show_game", { game: g });
       setStatus(s);
       time(Date.now());
       const next = [g, ...recent.filter((t) => !same(g, t))].slice(0, 40);
@@ -495,13 +507,19 @@ function App() {
                 >
                   Clear history
                 </button>
-              ) : !tab && !query ? (
-                <span>{count.toLocaleString("en-US")} local titles</span>
+              ) : !tab ? (
+                <select className="matchFilter" aria-label="Filter by detection method"
+                  value={filter} onChange={(e) => setFilter(e.target.value)}>
+                  <option value="all">All games</option>
+                  <option value="windows">Windows matches only</option>
+                  <option value="manual">Manual registration</option>
+                </select>
               ) : (
                 <span>{loading ? "Searching…" : net}</span>
               )}
             </div>
           </div>
+          {!tab && !!net && !filtered && <small className="netStatus">{net}</small>}
           <div className="results" ref={pane} aria-busy={loading}>
             {loading ? (
               <p className="empty">Searching for games…</p>
@@ -560,7 +578,9 @@ function App() {
                           : "No recent games"}
                     </strong>
                     <p>
-                      {canAdd
+                      {!tab && filtered
+                        ? "Select All games to include other detection methods."
+                        : canAdd
                         ? "Use the title you typed or try another spelling."
                         : query
                           ? "Try a different title."
@@ -625,51 +645,49 @@ function App() {
                   </small>
                 </div>
               </div>
-              {same(game, active) ? (
-                <Button className="cta" disabled>
-                  <Check />
-                  Session running
-                </Button>
-              ) : (
-                <Button
-                  className="cta"
-                  disabled={busy || native || !preview}
-                  onClick={() => play(game)}
-                >
-                  <Radio />
-                  {busy
-                    ? "Opening…"
-                    : active
-                      ? "Switch session"
-                      : preview?.name
-                        ? "Start session"
-                        : preview
-                          ? "Start local timer"
-                          : "Checking title…"}
-                </Button>
-              )}
-              {native && (
+              {native ? (
                 <p>
-                  Automatic detection is on while {current?.name} runs.{" "}
+                  {current?.name} has priority.{" "}
                   <button className="link" onClick={prefs}>
                     Change detection settings
                   </button>
                 </p>
+              ) : same(game, active) ? (
+                <div className="processInfo" role="status">
+                  <span>{preview?.matched ? "Catalog match" : "Manual registration"} &middot; PID {status.session_pid}</span>
+                  <code>{status.session_file}</code>
+                </div>
+              ) : (
+                <>
+                  <div className="processInfo" data-local={preview && !preview.matched}>
+                    <span>{!preview ? "Windows process" : preview.matched ? "Windows process · Catalog match" : "Discord · Manual registration"}</span>
+                    <code>{preview?.relative.replaceAll("/", "\\") ?? "Checking filename\u2026"}</code>
+                  </div>
+                  <Button
+                    className="cta"
+                    disabled={busy || !preview}
+                    onClick={() => play(game)}
+                  >
+                    <MonitorPlay />
+                    {busy ? "Please wait\u2026" : active ? "Switch session" : "Start"}
+                  </Button>
+                  <p>
+                    {active ? "Switching ends the current session. " : ""}
+                    {preview && matchNotes[preview.reason]}
+                  </p>
+                </>
               )}
               {!native && preview && (
-                <p>
-                  {preview.name ? (
-                    <>
-                      Opens <strong className="fileName">{preview.name}</strong>{" "}
-                      as a Playmark companion.{" "}
-                      {status.discord
-                        ? "Check Discord for detection."
-                        : "Discord is closed."}
-                    </>
-                  ) : (
-                    "No matching filename in the bundled catalog. Only a local timer is available."
-                  )}
-                </p>
+                <details key={game.id + String(same(game, active))} className="registerHelp"
+                    open={!preview.matched && same(game, active)}>
+                  <summary>{preview.matched ? "Missing from Discord?" : "How to add this session to Discord"}</summary>
+                  <ol>
+                    <li>{same(game, active) ? "Keep the session window open." : "Start this session and leave its window open."}</li>
+                    <li>In Discord desktop, open User Settings, then Registered Games.</li>
+                    <li>Click <b>Add it!</b> and look for <b className="regTitle">{game.name}</b>. Select the companion if listed and confirm.</li>
+                  </ol>
+                  <p>Manual registration may show a custom activity. Playmark never changes your Discord settings.</p>
+                </details>
               )}
             </>
           ) : (
@@ -714,16 +732,9 @@ function App() {
             ) : (
               <p>No session running.</p>
             )}
-            {native && (
-              <p>
-                Working on a Quest? Check progress in Discord. This timer only
-                measures how long Playmark has seen the game running.
-              </p>
-            )}
-            {active && !status.note && (
-              <p>
-                {status.session_file} is open. Minimize it to keep the session
-                running.
+            {active && (!game || !same(active, game)) && (
+              <p className="runningFile">
+                {status.session_file} &middot; PID {status.session_pid}
               </p>
             )}
             {status.note && <p>{status.note}</p>}
@@ -753,11 +764,6 @@ function App() {
               <X />
             </Button>
           </div>
-          <p>
-            Playmark opens a separate session window. It doesn’t launch the game
-            or send Rich Presence updates. Discord decides what appears on your
-            profile.
-          </p>
           <label className="toggle">
             <input
               type="checkbox"
@@ -766,7 +772,7 @@ function App() {
             />
             Give running games priority
           </label>
-          <p>End the session window when another game opens.</p>
+          <p>End the Playmark session when a game opens.</p>
           <label className="toggle">
             <input
               type="checkbox"
@@ -804,7 +810,7 @@ function App() {
             Your lists stay on this PC. Updating the catalog downloads game data
             from Discord.
           </p>
-          <p>Closing Playmark also closes the session window.</p>
+          <p>Closing Playmark ends the current session.</p>
           {problem && <p role="alert">{problem}</p>}
           <div className="line">
             <Button

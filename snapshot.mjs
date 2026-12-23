@@ -23,7 +23,7 @@ const data = raw.map(
     aliases: aliases?.filter((a) => a !== name),
     themes: themes?.slice(0, 2),
     executables: executables?.filter(
-      (e) => e.os === "win32" && !e.arguments && !e.is_launcher,
+      (e) => e.os === "win32",
     ),
     third_party_skus: third_party_skus?.filter(
       (t) => t.distributor === "steam",

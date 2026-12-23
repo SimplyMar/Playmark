@@ -7,4 +7,6 @@ fn playmark_run() {
 }
 mod app;
 mod games;
+mod plans;
 mod session;
+mod version_info;

@@ -19,7 +19,8 @@ pub struct Game {
 #[derive(Default)]
 pub struct Catalog {
     pub all: Vec<Game>,
-    rules: HashMap<String, Vec<(String, usize)>>,
+    pub(crate) windows_entries: HashSet<usize>,
+    pub(crate) rules: HashMap<String, Vec<(String, usize)>>,
 }
 pub fn norm(s: &str) -> String {
     s.to_lowercase()
@@ -36,83 +37,31 @@ fn items<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
 fn numeric(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|n| n.is_ascii_digit())
 }
-pub(crate) fn valid_stem(s: &str) -> bool {
-    if s.is_empty()
-        || s.len() > 90
-        || s.trim() != s
-        || !s
-            .chars()
-            .all(|ch| ch.is_alphanumeric() || " -_()'".contains(ch))
-    {
-        return false;
-    }
-    let key = s.to_ascii_lowercase();
-    let device = key
-        .strip_prefix("com")
-        .or_else(|| key.strip_prefix("lpt"))
-        .is_some_and(|n| {
-            matches!(
-                n,
-                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-            )
-        });
-    !device
-        && !matches!(
-            key.as_str(),
-            "con"
-                | "aux"
-                | "prn"
-                | "nul"
-                | "clock"
-                | "explorer"
-                | "cmd"
-                | "powershell"
-                | "pwsh"
-                | "taskmgr"
-                | "svchost"
-                | "lsass"
-                | "winlogon"
-                | "wininit"
-                | "rundll32"
-                | "msiexec"
-                | "playmark"
-                | "playmark session"
-                | "discord"
-                | "steam"
-        )
-        && !["setup", "update", "install", "patch"]
-            .iter()
-            .any(|word| key.contains(word))
-}
 impl Catalog {
-    pub fn title_file(&self, game: &Game) -> Option<String> {
-        let title = game.name.as_str();
-        if !valid_stem(title) {
-            return None;
+    // Only these two reviewed catalog variants use a fixed game selector.
+    // Never interpret a downloaded command line or accept flags from the UI.
+    pub(crate) fn selector(file: &str) -> Option<&'static str> {
+        match file {
+            "hl2tf.exe" => Some("tf"),
+            "hl2hl2.exe" => Some("hl2"),
+            _ => None,
         }
-        for stem in [title.to_owned(), title.replace(' ', "")] {
-            if !valid_stem(&stem) {
-                continue;
-            }
-            let file = format!("{stem}.exe");
-            let key = file.to_lowercase();
-            if let Some(i) = self.identify(&key, 0) {
-                let found = &self.all[i];
-                if found.id == game.id && found.name == title {
-                    return Some(file);
-                }
-            }
-        }
-        None
+    }
+    pub fn parse(data: &[u8]) -> Result<Self, String> {
+        Self::parse_inner(data, false)
     }
 
-    pub fn parse(data: &[u8]) -> Result<Self, String> {
+    pub(crate) fn bundled_rules() -> Self {
+        Self::parse_inner(include_bytes!("../catalog.json"), true).expect("bundled rules")
+    }
+
+    fn parse_inner(data: &[u8], for_plans: bool) -> Result<Self, String> {
         let raw: Vec<Value> =
             serde_json::from_slice(data).map_err(|_| "Could not read this catalog.")?;
         let mut db = Self::default();
         for v in raw {
             let id = field(&v, "id");
-            let name = field(&v, "name");
+            let name = field(&v, "name").trim().to_owned();
             if !numeric(&id) || name.trim().is_empty() {
                 continue;
             }
@@ -147,33 +96,46 @@ impl Catalog {
                 ))
             }
             for e in items(&v, "executables") {
-                if e["os"] != "win32" || e["is_launcher"] == true || !e["arguments"].is_null() {
+                if e["os"] != "win32" {
+                    continue;
+                }
+                db.windows_entries.insert(db.all.len());
+                if e["is_launcher"] == true {
+                    continue;
+                }
+                if !e["arguments"].is_null()
+                    && !(for_plans
+                        && Self::selector(&field(e, "name"))
+                            .is_some_and(|key| field(e, "arguments") == format!("-game {key}")))
+                {
                     continue;
                 }
                 let path = field(e, "name").replace('\\', "/").to_lowercase();
                 let file = path.rsplit('/').next().unwrap_or("");
                 if !file.ends_with(".exe")
                     || file.starts_with('>')
-                    || matches!(
-                        file,
-                        "javaw.exe"
-                            | "launcher.exe"
-                            | "game.exe"
-                            | "client.exe"
-                            | "setup.exe"
-                            | "start.exe"
-                            | "update.exe"
-                            | "electron.exe"
-                            | "chrome.exe"
-                            | "msedge.exe"
-                            | "discord.exe"
-                            | "steam.exe"
-                            | "playmark.exe"
-                    )
+                    || !for_plans
+                        && matches!(
+                            file,
+                            "javaw.exe"
+                                | "launcher.exe"
+                                | "game.exe"
+                                | "client.exe"
+                                | "setup.exe"
+                                | "start.exe"
+                                | "update.exe"
+                                | "electron.exe"
+                                | "chrome.exe"
+                                | "msedge.exe"
+                                | "discord.exe"
+                                | "steam.exe"
+                                | "playmark.exe"
+                        )
                 {
                     continue;
                 }
-                if !genre.is_empty()
+                if for_plans
+                    || !genre.is_empty()
                     || !steam.is_empty()
                     || matches!(name.as_str(), "ROBLOX" | "Minecraft" | "VALORANT")
                 {
@@ -197,8 +159,13 @@ impl Catalog {
         }
         Ok(db)
     }
+    #[cfg(test)]
     pub fn search(&self, q: &str, limit: usize) -> Vec<Game> {
-        const PICKS: [&str; 16] = [
+        self.search_filtered(q, limit, None)
+    }
+    pub fn search_filtered(&self, q: &str, limit: usize, matched_only: Option<bool>) -> Vec<Game> {
+        const PICKS: [&str; 17] = [
+            "ARKNIGHTS: ENDFIELD",
             "Wuthering Waves",
             "Silver Palace",
             "Marvel Rivals",
@@ -217,7 +184,13 @@ impl Catalog {
             "Dota 2",
         ];
         let k = norm(q);
-        let mut list: Vec<_> = self.all.iter().filter(|g| g.keys.contains(&k)).collect();
+        let mut list: Vec<_> = self
+            .all
+            .iter()
+            .filter(|g| {
+                g.keys.contains(&k) && matched_only.is_none_or(|v| crate::plans::matched(g) == v)
+            })
+            .collect();
         if k.is_empty() {
             list.sort_by_cached_key(|g| {
                 (
@@ -249,6 +222,17 @@ impl Catalog {
         }
         list.into_iter().take(limit.min(500)).cloned().collect()
     }
+    #[cfg(test)]
+    fn supports_detection(&self, game: &Game) -> bool {
+        let Some(idx) = self
+            .all
+            .iter()
+            .position(|entry| entry.id == game.id && entry.name == game.name)
+        else {
+            return false;
+        };
+        self.rules.values().flatten().any(|(_, i)| *i == idx)
+    }
     fn identify(&self, file: &str, pid: u32) -> Option<usize> {
         let rules = self.rules.get(file)?;
         let full = if pid != 0 && rules.iter().any(|(r, _)| r.contains('/')) {
@@ -256,9 +240,22 @@ impl Catalog {
         } else {
             String::new()
         };
+        Self::match_rules(rules, file, &full)
+    }
+    pub(crate) fn match_rules(rules: &[(String, usize)], file: &str, full: &str) -> Option<usize> {
+        // If a specific folder matches, prefer it over a generic filename.
+        // A tie between different applications remains unresolved.
         let mut found = HashSet::new();
+        let mut longest = 0;
         for (rule, i) in rules {
+            if rule.len() < longest {
+                continue;
+            }
             if rule == file || full.ends_with(&format!("/{rule}")) {
+                if rule.len() > longest {
+                    found.clear();
+                    longest = rule.len();
+                }
                 found.insert(*i);
             }
         }
@@ -314,7 +311,8 @@ fn process_path(pid: u32) -> String {
         if h.is_null() {
             return String::new();
         }
-        let mut buf = [0u16; 2048];
+        // Deep game libraries can exceed the previous 2,048-character limit.
+        let mut buf = vec![0u16; 32768];
         let mut n = buf.len() as u32;
         let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut n);
         CloseHandle(h);
@@ -359,6 +357,32 @@ pub async fn steam_search(client: &reqwest::Client, q: &str) -> Result<Vec<Game>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn path_of_exile_2_requires_a_matching_folder() {
+        let c = Catalog::parse(include_bytes!("../catalog.json")).unwrap();
+        let game = &c.search("Path of Exile 2", 1)[0];
+        assert_eq!(game.name, "Path of Exile 2");
+        assert!(c.supports_detection(game));
+        assert!(crate::plans::matched(game));
+        let mut cases = 0;
+        for (file, rules) in &c.rules {
+            for (rule, index) in rules {
+                if c.all[*index].id != game.id {
+                    continue;
+                }
+                let full = format!("d:/{}/{rule}", "library/".repeat(270));
+                assert_eq!(Catalog::match_rules(rules, file, &full), Some(*index));
+                assert_ne!(Catalog::match_rules(rules, file, ""), Some(*index));
+                assert_ne!(
+                    Catalog::match_rules(rules, file, &format!("c:/unrelated/{file}")),
+                    Some(*index)
+                );
+                cases += 1;
+            }
+        }
+        assert!(cases > 0);
+        println!("Checked {cases} path rules and rejected name-only matches.");
+    }
     #[test]
     fn games_and_variants() {
         let c = Catalog::parse(include_bytes!("../catalog.json")).unwrap();
